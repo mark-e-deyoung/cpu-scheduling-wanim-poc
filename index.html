@@ -65,7 +65,7 @@ def rr_trace(q):
             t += 1
             continue
         if current is None:
-            queue.pop(0)
+            queue = queue[1:]
             left = q
         current = chosen
         trace.append(current)
