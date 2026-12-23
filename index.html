@@ -20,51 +20,64 @@
 <p>The workload from the CPU Scheduling Simulator (P1 arrives 0/burst 8, P2 1/4, P3 2/9, P4 3/5),
 drawn as a Manim scene running entirely in your browser via
 <a href="https://github.com/Acfboy/Wanim">Wanim</a>. The Gantt chart, average waiting time and
-average turnaround are recomputed by the scene itself for each quantum.</p>
-<p><strong>Try it:</strong> double-click the scene to enter the live controls, then drag the
-<strong>quantum slider</strong> (bottom left). Six precomputed Gantt charts (q = 1..6) swap as you
-drag, and the averages update with them. Keyboard: space/→ next, ← previous, ↑ replay.</p>
+average turnaround are recomputed by the scene itself for every change.</p>
+<p><strong>Try it:</strong> double-click the scene (or use the interaction-mode button) to enter
+the live controls. Drag the <strong>quantum slider</strong>, and click any arrival/burst number
+to type a new value (or drag it to scrub). The Gantt chart is rebuilt from scratch for the
+edited workload on every change, and the averages follow. Keyboard: space/→ next, ← previous, ↑ replay.</p>
 
 <wanim-scene quality="-qm" mode="two-view">
 <script type="text/x-python">
 from manim import *
 
-PROCS = [[1, 0, 8], [2, 1, 4], [3, 2, 9], [4, 3, 5]]
+DEF = [[1, 0, 8], [2, 1, 4], [3, 2, 9], [4, 3, 5]]
 COLORS = [BLUE, GREEN, ORANGE, PURPLE]
-GANTT_Y = 1.05
-UNIT = 0.46
-X0 = -5.98
-AW = {}
-ATAT = {}
+GX0 = -2.55
+GWIDTH = 9.35
+GY = 1.35
 
-def rr_trace(q):
-    rem = {}
-    for p in PROCS:
-        rem[p[0]] = p[2]
+def clamp(v, lo, hi):
+    if v < lo:
+        return lo
+    if v > hi:
+        return hi
+    return v
+
+def rr_trace(procs, q):
+    n = len(procs)
+    rem = []
+    for p in procs:
+        rem.append(p[2])
     trace = []
     queue = []
-    current = None
-    expired = None
+    current = -1
+    expired = -1
     left = 0
     t = 0
-    total = 0
-    for p in PROCS:
-        total += p[2]
-    while len(trace) < total:
-        for p in PROCS:
-            if p[1] == t:
-                queue.append(p[0])
-        if expired is not None:
+    guard = 0
+    done = False
+    while not done and guard < 600:
+        guard += 1
+        done = True
+        for r in rem:
+            if r > 0:
+                done = False
+        if done:
+            break
+        for i in range(n):
+            if procs[i][1] == t:
+                queue.append(i)
+        if expired >= 0:
             queue.append(expired)
-            expired = None
+            expired = -1
         chosen = current
-        if chosen is None and len(queue) > 0:
+        if chosen < 0 and len(queue) > 0:
             chosen = queue[0]
-        if chosen is None:
-            trace.append(0)
+        if chosen < 0:
+            trace.append(-1)
             t += 1
             continue
-        if current is None:
+        if current < 0:
             queue = queue[1:]
             left = q
         current = chosen
@@ -73,29 +86,32 @@ def rr_trace(q):
         left -= 1
         t += 1
         if rem[current] == 0:
-            current = None
+            current = -1
             left = 0
         elif left == 0:
             expired = current
-            current = None
+            current = -1
     return trace
 
-def stats_for(trace):
+def stats_for(procs, trace):
     waits = []
     tats = []
-    for p in PROCS:
-        ticks = []
-        for i in range(len(trace)):
-            if trace[i] == p[0]:
-                ticks.append(i)
-        completion = ticks[len(ticks) - 1] + 1
-        tat = completion - p[1]
+    for i in range(len(procs)):
+        first = -1
+        last = -1
+        for k in range(len(trace)):
+            if trace[k] == i:
+                if first < 0:
+                    first = k
+                last = k
+        completion = last + 1
+        tat = completion - procs[i][1]
         tats.append(tat)
-        waits.append(tat - p[2])
+        waits.append(tat - procs[i][2])
     return sum(waits) / len(waits), sum(tats) / len(tats)
 
-def make_gantt(q):
-    trace = rr_trace(q)
+def make_gantt(procs, trace):
+    unit = GWIDTH / len(trace)
     group = VGroup()
     runs = []
     for i in range(len(trace)):
@@ -107,89 +123,110 @@ def make_gantt(q):
         pid = r[0]
         a = r[1]
         b = r[2]
-        w = (b - a) * UNIT
-        if pid == 0:
+        w = (b - a) * unit
+        if pid < 0:
             rect = Rectangle(width=w, height=0.62, color=GREY, fill_opacity=0.25)
         else:
-            rect = Rectangle(width=w, height=0.62, color=COLORS[pid - 1], fill_color=COLORS[pid - 1], fill_opacity=0.85)
-        rect.move_to([X0 + (a + (b - a) / 2.0) * UNIT, GANTT_Y, 0])
+            rect = Rectangle(width=w, height=0.62, color=COLORS[procs[pid][0] - 1], fill_color=COLORS[procs[pid][0] - 1], fill_opacity=0.85)
+        rect.move_to([GX0 + (a + (b - a) / 2.0) * unit, GY, 0])
         group.add(rect)
-        if pid != 0 and w >= 0.4:
-            label = Text("P" + str(pid), font_size=20, color=WHITE)
+        if pid >= 0 and w >= 0.34:
+            label = Text("P" + str(procs[pid][0]), font_size=19, color=WHITE)
             label.move_to(rect.get_center())
             group.add(label)
-        start = Text(str(a), font_size=15, color=GREY_B)
-        start.move_to([X0 + a * UNIT, GANTT_Y - 0.55, 0])
+        start = Text(str(a), font_size=14, color=GREY_B)
+        start.move_to([GX0 + a * unit, GY - 0.55, 0])
         group.add(start)
-    endmark = Text(str(len(trace)), font_size=15, color=GREY_B)
-    endmark.move_to([X0 + len(trace) * UNIT, GANTT_Y - 0.55, 0])
+    endmark = Text(str(len(trace)), font_size=14, color=GREY_B)
+    endmark.move_to([GX0 + len(trace) * unit, GY - 0.55, 0])
     group.add(endmark)
     return group
 
 class RoundRobinLive(InteractiveScene):
     def blueprint(self):
-        title = Text("Round Robin - one workload, six quanta", font_size=30)
-        title.to_edge(UP, buff=0.35)
-        chips = VGroup()
-        for i in range(len(PROCS)):
-            p = PROCS[i]
-            chip = Text("P" + str(p[0]) + ": arr " + str(p[1]) + ", burst " + str(p[2]), font_size=19, color=COLORS[i])
-            chips.add(chip)
-        chips.arrange(RIGHT, buff=0.45)
-        chips.next_to(title, DOWN, buff=0.25)
+        title = Text("Round Robin - edit the workload, watch it rebuild", font_size=29)
+        title.to_edge(UP, buff=0.3)
 
-        self.gantts = {}
-        for q in range(1, 7):
-            g = make_gantt(q)
-            aw, atat = stats_for(rr_trace(q))
-            AW[q] = aw
-            ATAT[q] = atat
-            self.gantts[q] = g
-            self.add(g)
+        hdr = Text("process    arrival    burst", font_size=17, color=GREY_B)
+        hdr.move_to([-5.35, 2.62, 0])
 
-        slider = Slider(start=[-6.0, -2.75, 0], end=[-1.4, -2.75, 0], value_range=(1, 6), init_value=2, color=YELLOW)
-        qlabel = Text("quantum", font_size=20, color=YELLOW)
-        qlabel.next_to(slider, UP, buff=0.15)
-        qnum = DecimalNumber(2, num_decimal_places=0, font_size=30, color=YELLOW)
+        self.arr_inputs = []
+        self.burst_inputs = []
+        labels = VGroup()
+        for i in range(len(DEF)):
+            y = 2.05 - i * 0.72
+            lab = Text("P" + str(DEF[i][0]), font_size=21, color=COLORS[i])
+            lab.move_to([-6.55, y, 0])
+            labels.add(lab)
+            ai = InputInteger(DEF[i][1])
+            ai.scale(0.62)
+            ai.move_to([-5.35, y, 0])
+            bi = InputInteger(DEF[i][2])
+            bi.scale(0.62)
+            bi.move_to([-4.05, y, 0])
+            self.arr_inputs.append(ai)
+            self.burst_inputs.append(bi)
+
+        note = Text("click a number to type, or drag it to scrub", font_size=15, color=GREY_B)
+        note.move_to([-5.3, -0.95, 0])
+
+        def read_procs():
+            procs = []
+            for i in range(len(DEF)):
+                a = clamp(int(self.arr_inputs[i].get_value()), 0, 30)
+                b = clamp(int(self.burst_inputs[i].get_value()), 1, 20)
+                procs.append([DEF[i][0], a, b])
+            return procs
+
+        slider = Slider(start=[-2.55, -2.75, 0], end=[1.9, -2.75, 0], value_range=(1, 6), init_value=2, color=YELLOW)
+        qlabel = Text("quantum", font_size=19, color=YELLOW)
+        qlabel.next_to(slider, UP, buff=0.14)
+        qnum = DecimalNumber(2, num_decimal_places=0, font_size=29, color=YELLOW)
         qnum.next_to(slider, RIGHT, buff=0.3)
-
-        wlabel = Text("avg waiting", font_size=20)
-        wlabel.move_to([1.6, -2.6, 0])
-        wnum = DecimalNumber(AW[2], num_decimal_places=2, font_size=30)
-        wnum.next_to(wlabel, RIGHT, buff=0.25)
-        tlabel = Text("avg turnaround", font_size=20)
-        tlabel.move_to([1.6, -3.25, 0])
-        tnum = DecimalNumber(ATAT[2], num_decimal_places=2, font_size=30)
-        tnum.next_to(tlabel, RIGHT, buff=0.25)
 
         def current_q():
             return int(slider.get_value() + 0.5)
 
+        gantt = make_gantt(read_procs(), rr_trace(read_procs(), 2))
+
+        def rebuild(m):
+            procs = read_procs()
+            m.become(make_gantt(procs, rr_trace(procs, current_q())))
+
+        gantt.add_reaction(rebuild)
+
+        wlabel = Text("avg waiting", font_size=19)
+        wlabel.move_to([3.3, -2.6, 0])
+        wnum = DecimalNumber(12.75, num_decimal_places=2, font_size=29)
+        wnum.next_to(wlabel, RIGHT, buff=0.25)
+        tlabel = Text("avg turnaround", font_size=19)
+        tlabel.move_to([3.3, -3.25, 0])
+        tnum = DecimalNumber(19.25, num_decimal_places=2, font_size=29)
+        tnum.next_to(tlabel, RIGHT, buff=0.25)
+
+        def set_wait(m):
+            procs = read_procs()
+            aw, atat = stats_for(procs, rr_trace(procs, current_q()))
+            m.set_value(aw)
+
+        def set_tat(m):
+            procs = read_procs()
+            aw, atat = stats_for(procs, rr_trace(procs, current_q()))
+            m.set_value(atat)
+
+        wnum.add_reaction(set_wait)
+        tnum.add_reaction(set_tat)
         qnum.add_reaction(lambda m: m.set_value(current_q()))
-        wnum.add_reaction(lambda m: m.set_value(AW[current_q()]))
-        tnum.add_reaction(lambda m: m.set_value(ATAT[current_q()]))
 
-        centers = {}
-        for q in range(1, 7):
-            c = self.gantts[q].get_center()
-            centers[q] = [c[0], c[1], c[2]]
-
-        def make_reaction(q):
-            def react(m):
-                if current_q() == q:
-                    m.move_to(centers[q])
-                else:
-                    m.move_to([centers[q][0], centers[q][1] + 60, centers[q][2]])
-            return react
-
-        for q in range(1, 7):
-            self.gantts[q].add_reaction(make_reaction(q))
-
-        self.add(title, chips, slider, qlabel, qnum, wlabel, wnum, tlabel, tnum)
+        self.add(title, hdr, labels, note, gantt, slider, qlabel, qnum, wlabel, wnum, tlabel, tnum)
+        for x in self.arr_inputs:
+            self.add(x)
+        for x in self.burst_inputs:
+            self.add(x)
 
     def construct(self):
-        hint = Text("Drag the quantum slider - watch the Gantt rebuild itself", font_size=22, color=GREY_B)
-        hint.to_edge(DOWN, buff=0.25)
+        hint = Text("Edit arrivals and bursts, drag the quantum - the schedule rebuilds itself", font_size=21, color=GREY_B)
+        hint.to_edge(DOWN, buff=0.22)
         self.play(FadeIn(hint), run_time=0.8)
         self.wait(1.0)
 </script>
